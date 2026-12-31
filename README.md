@@ -608,10 +608,9 @@ configured.
 
 ### Capture diagnostics
 
-Open **Capture diagnostics** beside the queue title for a newest-first snapshot
-of the last 512 events in memory. The trace includes local time, clipboard
-sequence number, format checks, retry errors (operation and HRESULT) and save
-outcomes. It contains no clipboard payload. A missing ContentChanged entry
-means the monitor did not observe a change. It cannot establish whether Windows
-received a keystroke. Retry delays do not hold acquisition slots or debounce
-later captures.
+Start monitoring, then open **Capture diagnostics** beside the queue title.
+The dialog starts empty and refreshes every 250 ms, showing up to 512 events
+newest first. Closing it discards the trace. No diagnostic events are collected
+while it is closed. Normal save history and failure details are independent.
+The trace includes local time, clipboard sequence, format checks, retry errors
+and save outcomes. It contains no clipboard payload.

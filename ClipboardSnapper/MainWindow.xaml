@@ -49,7 +49,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock VerticalAlignment="Center" Text="{Binding [QueueTitle], Source={StaticResource UiText}}" Style="{ThemeResource SubtitleTextBlockStyle}" />
-                        <Button Grid.Column="1" Content="{Binding [CaptureDiagnostics], Source={StaticResource UiText}}" Click="Diagnostics_Click" />
+                        <Button Grid.Column="1" Content="{Binding [CaptureDiagnostics], Source={StaticResource UiText}}" AutomationProperties.AutomationId="OpenDiagnostics" Click="Diagnostics_Click" />
                     </Grid>
                     <TextBlock x:Name="QueueStatus" TextWrapping="Wrap" AutomationProperties.AutomationId="QueueStatus" AutomationProperties.LiveSetting="Polite" />
                     <ProgressBar x:Name="QueueBusy" IsIndeterminate="False" Visibility="Collapsed" AutomationProperties.AutomationId="QueueBusy" AutomationProperties.Name="{Binding [QueueProcessing], Source={StaticResource UiText}}" />

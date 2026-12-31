@@ -729,6 +729,8 @@ public sealed partial class MainWindow : Window
 
     private void RefreshResults(DispatcherQueueTimer sender, object args)
     {
+        if (_diagnosticText is { } view && _monitor.ReadDiagnostics() is { } events)
+            view.Text = string.Join(Environment.NewLine, events.Reverse());
         RefreshQueueProgress();
         for (var i = 0; i < 32 && _monitor.Results.TryRead(out var result); i++)
         {
@@ -822,22 +824,41 @@ public sealed partial class MainWindow : Window
         ResultMessage.IsOpen = true;
     }
 
+    private TextBlock? _diagnosticText;
+
     private async void Diagnostics_Click(object sender, RoutedEventArgs args)
     {
         if (_detailsOpen || _presetBusy || _reloading || _closing) return;
-        var trace = _monitor.Diagnostics;
+        var view = new TextBlock
+        {
+            Text = _text["DiagnosticsWaiting"],
+            TextWrapping = TextWrapping.Wrap,
+            IsTextSelectionEnabled = true
+        };
         var dialog = new ContentDialog
         {
             XamlRoot = RootGrid.XamlRoot,
             Title = _text["CaptureDiagnostics"],
-            Content = new TextBox
-            {
-                Text = trace.Length == 0 ? _text["QueueEmpty"] : trace,
-                IsReadOnly = true, AcceptsReturn = true, MaxHeight = 360, TextWrapping = TextWrapping.Wrap
-            },
+            Content = new ScrollViewer { Content = view, Height = 320 },
             CloseButtonText = _text["Close"]
         };
-        await ShowDetailsAsync(dialog, _monitor.History.Generation);
+        AutomationProperties.SetAutomationId(dialog, "DiagnosticsDialog");
+        AutomationProperties.SetAutomationId(view, "DiagnosticEvents");
+        dialog.Opened += (_, _) =>
+        {
+            _monitor.OpenDiagnostics();
+            _diagnosticText = view;
+        };
+        void ClearSession()
+        {
+            if (_diagnosticText != view) return;
+            _monitor.CloseDiagnostics();
+            _diagnosticText = null;
+            view.Text = string.Empty;
+        }
+        dialog.Closed += (_, _) => ClearSession();
+        try { await ShowDetailsAsync(dialog, _monitor.History.Generation); }
+        finally { ClearSession(); }
     }
 
     private async void Details_Click(object sender, RoutedEventArgs args)

@@ -7,6 +7,20 @@ internal static class ClipboardReadContracts
 
     public static async Task RunAsync()
     {
+        var trace = new CaptureTrace();
+        for (uint i = 0; i < 513; i++) trace.Record(i, "Saved");
+        var snapshot = trace.TakeSnapshotIfChanged();
+        Check.That(snapshot is { Length: 512 } && snapshot[0].EndsWith("#1 Saved") &&
+            snapshot[^1].EndsWith("#512 Saved"), "Unexpected trace retention.");
+        Check.That(trace.TakeSnapshotIfChanged() is null, "Unchanged trace refreshed.");
+        trace.Record(513, "Pending");
+        trace.Dispose();
+        trace.Record(514, "Late");
+        Check.That(trace.TakeSnapshotIfChanged() is null, "Closed trace retained events.");
+        using var reopened = new CaptureTrace();
+        reopened.Record(515, "New");
+        Check.That(reopened.TakeSnapshotIfChanged()!.Single().EndsWith("#515 New"), "Stale events on reopen.");
+
         const uint sequence = 17;
         var failure = new COMException("", ClipboardCannotOpen);
         var image = new byte[] { 12, 34 };
