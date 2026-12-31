@@ -43,7 +43,14 @@
                     </StackPanel>
                 </Grid>
                 <StackPanel Spacing="6">
-                    <TextBlock Text="{Binding [QueueTitle], Source={StaticResource UiText}}" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{Binding [QueueTitle], Source={StaticResource UiText}}" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                        <Button Grid.Column="1" Content="{Binding [CaptureDiagnostics], Source={StaticResource UiText}}" AutomationProperties.AutomationId="OpenDiagnostics" Click="Diagnostics_Click" />
+                    </Grid>
                     <TextBlock x:Name="QueueStatus" TextWrapping="Wrap" AutomationProperties.AutomationId="QueueStatus" AutomationProperties.LiveSetting="Polite" />
                     <ProgressBar x:Name="QueueBusy" IsIndeterminate="False" Visibility="Collapsed" AutomationProperties.AutomationId="QueueBusy" AutomationProperties.Name="{Binding [QueueProcessing], Source={StaticResource UiText}}" />
                     <TextBlock x:Name="QueueActivity" TextWrapping="Wrap" AutomationProperties.AutomationId="QueueActivity" />

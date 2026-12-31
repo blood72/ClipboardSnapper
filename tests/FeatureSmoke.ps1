@@ -75,6 +75,29 @@ function Find-Control([string]$Id) {
         [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)
     return $script:root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 }
+function Find-DiagnosticsWindow {
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $script:process.Id)
+    $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
+        [System.Windows.Automation.TreeScope]::Children, $condition)
+    foreach ($window in $windows) {
+        if ($window.Current.Name -eq 'Capture diagnostics') { return $window }
+    }
+}
+function Read-Diagnostics {
+    $window = Find-DiagnosticsWindow
+    if ($null -eq $window) { return '' }
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'DiagnosticEvents')
+    $element = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+    if ($null -eq $element) { return '' }
+    return $element.Current.Name
+}
+function Close-Diagnostics {
+    $window = Find-DiagnosticsWindow
+    ([System.Windows.Automation.WindowPattern]$window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
+    Wait-For { $null -eq (Find-DiagnosticsWindow) } 'closed independent diagnostics window'
+}
 function Find-Name($Parent, [string]$Name) {
     if ($null -eq $Parent) { return $null }
     $condition = [System.Windows.Automation.PropertyCondition]::new(
@@ -528,7 +551,26 @@ try {
     Stop-Monitoring
     $beforeText = (Find-Control 'QueueOutcomes').Current.Name
     Start-Monitoring
+    Invoke-Id 'OpenDiagnostics'
+    Wait-For { (Read-Diagnostics) -like 'Diagnostics are collected*' } 'empty diagnostics on open'
     [System.Windows.Forms.Clipboard]::SetText('Queue test ignores text')
+    Wait-For {
+        $traceText = (Read-Diagnostics)
+        $traceText -like '*ContentChanged*' -and $traceText -like '*Ignored: no bitmap*'
+    } 'multiple live diagnostic events'
+    Invoke-Control (Find-Name (Find-Control 'QueueList') 'Details')
+    Wait-For { $null -ne (Find-Name (Find-Control 'FileDetails') 'Close') } 'main window details with diagnostics open'
+    if ((Read-Diagnostics) -notlike '*ContentChanged*') { throw 'Details interrupted diagnostics.' }
+    Invoke-Control (Find-Name (Find-Control 'FileDetails') 'Close')
+    Wait-For { $null -eq (Find-Control 'FileDetails') } 'closed main window details'
+    Close-Diagnostics
+    [System.Windows.Forms.Clipboard]::SetText('Outside diagnostics')
+    Start-Sleep -Milliseconds 500
+    Invoke-Id 'OpenDiagnostics'
+    Wait-For { (Read-Diagnostics) -like 'Diagnostics are collected*' } 'empty diagnostics on reopen'
+    Start-Sleep -Milliseconds 500
+    if ((Read-Diagnostics).Contains('ContentChanged')) { throw 'Previous diagnostics leaked into a new dialog.' }
+    Close-Diagnostics
     Start-Sleep -Milliseconds 500
     if ((Find-Control 'QueueOutcomes').Current.Name -ne $beforeText) { throw 'Text clipboard content changed queue outcome totals.' }
     Stop-Monitoring

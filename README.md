@@ -605,3 +605,12 @@ configured.
 - [Windows App SDK self-contained deployment](https://learn.microsoft.com/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)
 - [.NET supported operating systems](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md)
 - [Windows App SDK supported Windows releases](https://learn.microsoft.com/windows/apps/windows-app-sdk/support)
+
+### Capture diagnostics
+
+Start monitoring, then open **Capture diagnostics** beside the queue title.
+The separate window leaves file details accessible. It starts empty and refreshes every 250 ms, showing up to 512 events
+newest first. Closing it discards the trace. No diagnostic events are collected
+while it is closed. Normal save history and failure details are independent.
+The trace includes local time, clipboard sequence, format checks, retry errors
+and save outcomes. It contains no clipboard payload.

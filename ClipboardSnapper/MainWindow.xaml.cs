@@ -311,6 +311,8 @@ public sealed partial class MainWindow : Window
     private void LanguageChanged(object? sender, EventArgs args)
     {
         RootGrid.Language = _text.Language.Code;
+        if (_diagnosticWindow is { } diagnostics)
+            diagnostics.Title = _text["CaptureDiagnostics"];
         MonitoringStatus.Text = _text[_statusKey];
         MonitoringHelp.Text = _text[_statusKey == "ReloadingSettings" ? "ReloadSettingsHelp" : _watching ? "MonitoringHelp" : _statusKey == "Stopped" ? "StoppedHelp" : "ReadyHelp"];
         PreviewCaption.Text = _caption.Render(_text);
@@ -729,6 +731,8 @@ public sealed partial class MainWindow : Window
 
     private void RefreshResults(DispatcherQueueTimer sender, object args)
     {
+        if (_diagnosticText is { } view && _monitor.ReadDiagnostics() is { } events)
+            view.Text = string.Join(Environment.NewLine, events.Reverse());
         RefreshQueueProgress();
         for (var i = 0; i < 32 && _monitor.Results.TryRead(out var result); i++)
         {
@@ -822,6 +826,55 @@ public sealed partial class MainWindow : Window
         ResultMessage.IsOpen = true;
     }
 
+    private Window? _diagnosticWindow;
+    private TextBlock? _diagnosticText;
+
+    private void Diagnostics_Click(object sender, RoutedEventArgs args)
+    {
+        if (_closing || _reloading) return;
+        if (_diagnosticWindow is { } existing)
+        {
+            if (existing.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+                presenter.Restore();
+            existing.Activate();
+            return;
+        }
+
+        var view = new TextBlock
+        {
+            Text = _text["DiagnosticsWaiting"],
+            TextWrapping = TextWrapping.Wrap,
+            IsTextSelectionEnabled = true,
+            Margin = new Thickness(16)
+        };
+        AutomationProperties.SetAutomationId(view, "DiagnosticEvents");
+        var window = new Window
+        {
+            Title = _text["CaptureDiagnostics"],
+            Content = new ScrollViewer { Content = view }
+        };
+        window.Closed += (_, _) =>
+        {
+            _monitor.CloseDiagnostics();
+            _diagnosticWindow = null;
+            _diagnosticText = null;
+            view.Text = string.Empty;
+        };
+        try
+        {
+            window.AppWindow.Resize(new Windows.Graphics.SizeInt32(640, 440));
+            _diagnosticWindow = window;
+            _diagnosticText = view;
+            _monitor.OpenDiagnostics();
+            window.Activate();
+        }
+        catch (Exception exception)
+        {
+            window.Close();
+            ShowResult("DetailsFailed", UiMessage.FromException(exception), InfoBarSeverity.Error, _monitor.History.Generation);
+        }
+    }
+
     private async void Details_Click(object sender, RoutedEventArgs args)
     {
         if (_detailsOpen || _presetBusy || _reloading || _closing) return;
@@ -844,10 +897,15 @@ public sealed partial class MainWindow : Window
             CloseButtonText = _text["Close"]
         };
         AutomationProperties.SetAutomationId(dialog, "FileDetails");
+        await ShowDetailsAsync(dialog, item.Result.Generation);
+    }
+
+    private async Task ShowDetailsAsync(ContentDialog dialog, long generation)
+    {
         _detailsOpen = true;
         _detailsDialog = dialog;
         try { await dialog.ShowAsync(); }
-        catch (Exception exception) { ShowResult("DetailsFailed", UiMessage.FromException(exception), InfoBarSeverity.Error, item.Result.Generation); }
+        catch (Exception exception) { ShowResult("DetailsFailed", UiMessage.FromException(exception), InfoBarSeverity.Error, generation); }
         finally { _detailsDialog = null; _detailsOpen = false; }
     }
 
@@ -861,6 +919,7 @@ public sealed partial class MainWindow : Window
         RootPanel.IsHitTestVisible = false;
         _statusKey = "Finishing";
         MonitoringStatus.Text = _text[_statusKey];
+        _diagnosticWindow?.Close();
         _refresh.Stop();
         _imageSave.Stop();
         _previewCancellation?.Cancel();

@@ -10,18 +10,44 @@ internal static class ClipboardReadRetry
     public static bool IsInteropError(Exception exception) =>
         exception is COMException || exception.HResult == ClipboardCannotOpen;
 
-    public static async Task<byte[]?> ReadAsync(uint sequence, Func<uint> currentSequence, Func<Task<byte[]?>> read)
+    public static async Task<byte[]?> ReadAsync(uint sequence, Func<uint> currentSequence, Func<Task<byte[]?>> read,
+        Func<bool>? hasNativeBitmap = null, Action<int, Exception>? report = null)
     {
+        Exception? firstError = null;
+        var nativeHint = false;
         for (var attempt = 0; ; attempt++)
         {
-            try { return await read(); }
-            catch (Exception exception) when (IsInteropError(exception) && sequence != 0 && attempt < DelaysMilliseconds.Length)
+            try
             {
-                // A newly copied item has its own job. Never reopen it for this failed read.
-                if (currentSequence() != sequence) throw;
-                await Task.Delay(DelaysMilliseconds[attempt]);
-                if (currentSequence() != sequence) throw;
+                var bytes = await read();
+                if (bytes is not null) return bytes;
+                // Text copies stay quiet. A failed acquisition must never turn into an ignored read.
+                if (firstError is null && !nativeHint)
+                {
+                    nativeHint = hasNativeBitmap?.Invoke() == true;
+                    if (!nativeHint) return null;
+                }
             }
+            catch (Exception exception) when (IsInteropError(exception))
+            {
+                report?.Invoke(attempt + 1, exception);
+                firstError ??= exception;
+                if (attempt >= DelaysMilliseconds.Length) throw;
+            }
+
+            // SetImage/flush can replace a format hint before WinRT ever exposes an image.
+            // Only an actual acquisition error belongs to that superseded notification.
+            if (sequence == 0 || currentSequence() != sequence) break;
+            if (attempt >= DelaysMilliseconds.Length)
+            {
+                if (firstError is null) throw UiMessage.Io("ClipboardImageUnavailable");
+                break;
+            }
+            await Task.Delay(DelaysMilliseconds[attempt]);
+            if (currentSequence() != sequence) break;
         }
+        if (firstError is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(firstError);
+        return null;
     }
 }
