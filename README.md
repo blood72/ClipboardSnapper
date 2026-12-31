@@ -609,7 +609,7 @@ configured.
 ### Capture diagnostics
 
 Start monitoring, then open **Capture diagnostics** beside the queue title.
-The dialog starts empty and refreshes every 250 ms, showing up to 512 events
+The separate window leaves file details accessible. It starts empty and refreshes every 250 ms, showing up to 512 events
 newest first. Closing it discards the trace. No diagnostic events are collected
 while it is closed. Normal save history and failure details are independent.
 The trace includes local time, clipboard sequence, format checks, retry errors

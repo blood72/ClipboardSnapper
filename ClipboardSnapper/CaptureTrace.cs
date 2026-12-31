@@ -1,6 +1,6 @@
 namespace ClipboardSnapper;
 
-// A dialog owns one session. A writer racing with close cannot repopulate it.
+// A diagnostics window owns one session. A writer racing with close cannot repopulate it.
 internal sealed class CaptureTrace : IDisposable
 {
     private readonly Queue<string> _events = new();

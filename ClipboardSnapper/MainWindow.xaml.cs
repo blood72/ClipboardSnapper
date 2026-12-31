@@ -311,6 +311,8 @@ public sealed partial class MainWindow : Window
     private void LanguageChanged(object? sender, EventArgs args)
     {
         RootGrid.Language = _text.Language.Code;
+        if (_diagnosticWindow is { } diagnostics)
+            diagnostics.Title = _text["CaptureDiagnostics"];
         MonitoringStatus.Text = _text[_statusKey];
         MonitoringHelp.Text = _text[_statusKey == "ReloadingSettings" ? "ReloadSettingsHelp" : _watching ? "MonitoringHelp" : _statusKey == "Stopped" ? "StoppedHelp" : "ReadyHelp"];
         PreviewCaption.Text = _caption.Render(_text);
@@ -824,41 +826,53 @@ public sealed partial class MainWindow : Window
         ResultMessage.IsOpen = true;
     }
 
+    private Window? _diagnosticWindow;
     private TextBlock? _diagnosticText;
 
-    private async void Diagnostics_Click(object sender, RoutedEventArgs args)
+    private void Diagnostics_Click(object sender, RoutedEventArgs args)
     {
-        if (_detailsOpen || _presetBusy || _reloading || _closing) return;
+        if (_closing || _reloading) return;
+        if (_diagnosticWindow is { } existing)
+        {
+            if (existing.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+                presenter.Restore();
+            existing.Activate();
+            return;
+        }
+
         var view = new TextBlock
         {
             Text = _text["DiagnosticsWaiting"],
             TextWrapping = TextWrapping.Wrap,
-            IsTextSelectionEnabled = true
+            IsTextSelectionEnabled = true,
+            Margin = new Thickness(16)
         };
-        var dialog = new ContentDialog
-        {
-            XamlRoot = RootGrid.XamlRoot,
-            Title = _text["CaptureDiagnostics"],
-            Content = new ScrollViewer { Content = view, Height = 320 },
-            CloseButtonText = _text["Close"]
-        };
-        AutomationProperties.SetAutomationId(dialog, "DiagnosticsDialog");
         AutomationProperties.SetAutomationId(view, "DiagnosticEvents");
-        dialog.Opened += (_, _) =>
+        var window = new Window
         {
-            _monitor.OpenDiagnostics();
-            _diagnosticText = view;
+            Title = _text["CaptureDiagnostics"],
+            Content = new ScrollViewer { Content = view }
         };
-        void ClearSession()
+        window.Closed += (_, _) =>
         {
-            if (_diagnosticText != view) return;
             _monitor.CloseDiagnostics();
+            _diagnosticWindow = null;
             _diagnosticText = null;
             view.Text = string.Empty;
+        };
+        try
+        {
+            window.AppWindow.Resize(new Windows.Graphics.SizeInt32(640, 440));
+            _diagnosticWindow = window;
+            _diagnosticText = view;
+            _monitor.OpenDiagnostics();
+            window.Activate();
         }
-        dialog.Closed += (_, _) => ClearSession();
-        try { await ShowDetailsAsync(dialog, _monitor.History.Generation); }
-        finally { ClearSession(); }
+        catch (Exception exception)
+        {
+            window.Close();
+            ShowResult("DetailsFailed", UiMessage.FromException(exception), InfoBarSeverity.Error, _monitor.History.Generation);
+        }
     }
 
     private async void Details_Click(object sender, RoutedEventArgs args)
@@ -905,6 +919,7 @@ public sealed partial class MainWindow : Window
         RootPanel.IsHitTestVisible = false;
         _statusKey = "Finishing";
         MonitoringStatus.Text = _text[_statusKey];
+        _diagnosticWindow?.Close();
         _refresh.Stop();
         _imageSave.Stop();
         _previewCancellation?.Cancel();
