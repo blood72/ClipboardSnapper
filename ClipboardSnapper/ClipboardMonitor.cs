@@ -13,6 +13,15 @@ public sealed class ClipboardMonitor : IAsyncDisposable
         new BoundedChannelOptions(4) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
     private readonly Channel<SaveResult> _results = Channel.CreateBounded<SaveResult>(
         new BoundedChannelOptions(256) { FullMode = BoundedChannelFullMode.DropOldest });
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _trace = new();
+    public string Diagnostics => string.Join(Environment.NewLine, _trace.Reverse());
+
+    private void Trace(uint sequence, string stage)
+    {
+        _trace.Enqueue($"{DateTimeOffset.Now:HH:mm:ss.fff} #{sequence} {stage}");
+        while (_trace.Count > 512 && _trace.TryDequeue(out _)) { }
+    }
+
     private readonly List<Task> _pending = [];
     private readonly Task _writer;
     private CaptureRun? _run;
@@ -26,7 +35,7 @@ public sealed class ClipboardMonitor : IAsyncDisposable
     public SessionHistory History { get; } = new();
     public QueueProgress Progress { get; } = new();
 
-    private sealed record SaveWork(CapturedImage? Image, TaskCompletionSource? Barrier = null);
+    private sealed record SaveWork(CapturedImage? Image, uint Sequence = 0, TaskCompletionSource? Barrier = null);
 
     private sealed class CaptureRun(SaveOptions options)
     {
@@ -39,7 +48,7 @@ public sealed class ClipboardMonitor : IAsyncDisposable
         if (_watching) throw UiMessage.InvalidOperation("StopBeforeReload");
         await Task.WhenAll(_pending.ToArray());
         var barrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await _images.Writer.WriteAsync(new(null, barrier));
+        await _images.Writer.WriteAsync(new(null, Barrier: barrier));
         await barrier.Task;
     });
 
@@ -48,6 +57,7 @@ public sealed class ClipboardMonitor : IAsyncDisposable
         if (_watching) return Task.CompletedTask;
         _run = new(options);
         _lastSequence = GetClipboardSequenceNumber();
+        Trace(_lastSequence, "Start");
         Clipboard.ContentChanged += OnContentChanged;
         _watching = true;
         return Task.CompletedTask;
@@ -71,7 +81,12 @@ public sealed class ClipboardMonitor : IAsyncDisposable
             new DispatcherQueueSynchronizationContext(_controller.DispatcherQueue));
         if (!_watching || _run is not { } run) return;
         var sequence = GetClipboardSequenceNumber();
-        if (sequence == _lastSequence) return;
+        if (sequence != 0 && sequence == _lastSequence)
+        {
+            Trace(sequence, "Duplicate");
+            return;
+        }
+        Trace(sequence, "ContentChanged");
         _lastSequence = sequence;
         // Stamp acceptance before any asynchronous clipboard read, including reads still pending at Clear.
         var task = ReadImageAsync(sequence, run, History.Generation, DateTimeOffset.Now);
@@ -91,14 +106,23 @@ public sealed class ClipboardMonitor : IAsyncDisposable
         var rejected = false;
         long? captureIndex = null;
         var attempts = 0;
+        string? firstFailure = null;
         var operation = "Clipboard.GetContent";
         var options = run.Options;
         var progressId = Progress.BeginRead(generation, acceptedAt, options);
         try
         {
-            var bytes = await ClipboardReadRetry.ReadAsync(sequence, GetClipboardSequenceNumber, ReadBytesAsync);
+            var bytes = await ClipboardReadRetry.ReadAsync(sequence, GetClipboardSequenceNumber, ReadBytesAsync,
+                () => IsClipboardFormatAvailable(2) || IsClipboardFormatAvailable(8) || IsClipboardFormatAvailable(17),
+                (attempt, error) =>
+                {
+                    var detail = $"{operation} (attempt {attempt}): {error.GetType().Name}, HRESULT 0x{error.HResult:X8}";
+                    firstFailure ??= detail;
+                    Trace(sequence, detail);
+                });
             if (bytes is null)
             {
+                Trace(sequence, "Ignored: no bitmap");
                 Progress.IgnoreRead(progressId);
                 return;
             }
@@ -108,7 +132,7 @@ public sealed class ClipboardMonitor : IAsyncDisposable
             // Reserve the waiting count before publishing: the writer may dequeue immediately.
             Progress.QueueRead(progressId);
             queued = true;
-            if (!_images.Writer.TryWrite(new(image)))
+            if (!_images.Writer.TryWrite(new(image, sequence)))
                 throw UiMessage.Io("SavingBusy");
         }
         catch (Exception exception)
@@ -117,6 +141,9 @@ public sealed class ClipboardMonitor : IAsyncDisposable
             var details = failureStage == QueueStage.ReadFailed
                 ? $"{operation} (attempt {attempts}): {exception.GetType().Name}, HRESULT 0x{exception.HResult:X8}"
                 : exception.GetType().Name;
+            Trace(sequence, $"{failureStage} {operation} attempt {attempts} HRESULT 0x{exception.HResult:X8} current #{GetClipboardSequenceNumber()}");
+            if (firstFailure is not null && firstFailure != details)
+                details = firstFailure + Environment.NewLine + details;
             if (!string.IsNullOrWhiteSpace(exception.Message)) details += $": {exception.Message}";
             var result = new SaveResult(options.Folder, DateTimeOffset.Now, false, details, Generation: generation)
             {
@@ -139,9 +166,10 @@ public sealed class ClipboardMonitor : IAsyncDisposable
             operation = "DataPackageView.Contains(Bitmap)";
             if (!content.Contains(StandardDataFormats.Bitmap))
             {
-                if (captureIndex.HasValue) throw UiMessage.Io("ClipboardImageUnavailable");
+                Trace(sequence, $"Bitmap unavailable (attempt {attempts})");
                 return null;
             }
+            Trace(sequence, $"Bitmap (attempt {attempts})");
             captureIndex ??= run.NextCaptureIndex++;
             if (_reading >= 2)
             {
@@ -185,6 +213,7 @@ public sealed class ClipboardMonitor : IAsyncDisposable
             var image = work.Image!;
             Progress.BeginSave(image.ProgressId);
             var result = await ImageSaver.SaveAsync(image);
+            Trace(work.Sequence, result.Success ? "Saved" : "SaveFailed");
             Progress.FinishSave(image.ProgressId, result);
             PublishResult(result);
         }
@@ -226,4 +255,8 @@ public sealed class ClipboardMonitor : IAsyncDisposable
 
     [DllImport("user32.dll")]
     private static extern uint GetClipboardSequenceNumber();
+
+    // CF_BITMAP, CF_DIB and CF_DIBV5 can be visible before WinRT exposes Bitmap.
+    [DllImport("user32.dll")]
+    private static extern bool IsClipboardFormatAvailable(uint format);
 }

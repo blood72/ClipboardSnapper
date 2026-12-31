@@ -18,6 +18,28 @@ internal static class ClipboardReadContracts
         });
         Check.That(reads == 2 && ReferenceEquals(recovered, image), "The original image did not recover after a clipboard COM error.");
 
+        reads = 0;
+        var reported = new List<Exception>();
+        var missing = ClipboardReadRetry.ReadAsync(sequence, () => sequence, () =>
+        {
+            if (++reads == 1) throw failure;
+            return Task.FromResult<byte[]?>(null);
+        }, report: (_, error) => reported.Add(error));
+        await ExpectFailureAsync(missing, failure);
+        Check.That(reads == 5 && reported.Single() == failure, "Missing Bitmap swallowed the initial COM failure.");
+
+        var text = await ClipboardReadRetry.ReadAsync(sequence, () => sequence,
+            () => Task.FromResult<byte[]?>(null), () => false);
+        Check.That(text is null, "Plain text should be ignored.");
+
+        reads = 0;
+        var delayed = ClipboardReadRetry.ReadAsync(sequence, () => sequence,
+            () => Task.FromResult<byte[]?>(++reads == 1 ? null : image), () => true);
+        var fresh = ClipboardReadRetry.ReadAsync(sequence + 1, () => sequence + 1,
+            () => Task.FromResult<byte[]?>([56]));
+        Check.That(fresh.IsCompletedSuccessfully && (await fresh)![0] == 56, "Backoff blocked a new capture.");
+        Check.That(ReferenceEquals(await delayed, image) && reads == 2, "Delayed Bitmap did not recover.");
+
         // Replace the clipboard after the failed attempt has entered its retry delay.
         reads = 0;
         var sequenceChecks = 0;

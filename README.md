@@ -605,3 +605,13 @@ configured.
 - [Windows App SDK self-contained deployment](https://learn.microsoft.com/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)
 - [.NET supported operating systems](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md)
 - [Windows App SDK supported Windows releases](https://learn.microsoft.com/windows/apps/windows-app-sdk/support)
+
+### Capture diagnostics
+
+Open **Capture diagnostics** beside the queue title for a newest-first snapshot
+of the last 512 events in memory. The trace includes local time, clipboard
+sequence number, format checks, retry errors (operation and HRESULT) and save
+outcomes. It contains no clipboard payload. A missing ContentChanged entry
+means the monitor did not observe a change. It cannot establish whether Windows
+received a keystroke. Retry delays do not hold acquisition slots or debounce
+later captures.

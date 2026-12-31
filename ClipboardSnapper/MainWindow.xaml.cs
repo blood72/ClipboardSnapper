@@ -822,6 +822,24 @@ public sealed partial class MainWindow : Window
         ResultMessage.IsOpen = true;
     }
 
+    private async void Diagnostics_Click(object sender, RoutedEventArgs args)
+    {
+        if (_detailsOpen || _presetBusy || _reloading || _closing) return;
+        var trace = _monitor.Diagnostics;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = RootGrid.XamlRoot,
+            Title = _text["CaptureDiagnostics"],
+            Content = new TextBox
+            {
+                Text = trace.Length == 0 ? _text["QueueEmpty"] : trace,
+                IsReadOnly = true, AcceptsReturn = true, MaxHeight = 360, TextWrapping = TextWrapping.Wrap
+            },
+            CloseButtonText = _text["Close"]
+        };
+        await ShowDetailsAsync(dialog, _monitor.History.Generation);
+    }
+
     private async void Details_Click(object sender, RoutedEventArgs args)
     {
         if (_detailsOpen || _presetBusy || _reloading || _closing) return;
@@ -844,10 +862,15 @@ public sealed partial class MainWindow : Window
             CloseButtonText = _text["Close"]
         };
         AutomationProperties.SetAutomationId(dialog, "FileDetails");
+        await ShowDetailsAsync(dialog, item.Result.Generation);
+    }
+
+    private async Task ShowDetailsAsync(ContentDialog dialog, long generation)
+    {
         _detailsOpen = true;
         _detailsDialog = dialog;
         try { await dialog.ShowAsync(); }
-        catch (Exception exception) { ShowResult("DetailsFailed", UiMessage.FromException(exception), InfoBarSeverity.Error, item.Result.Generation); }
+        catch (Exception exception) { ShowResult("DetailsFailed", UiMessage.FromException(exception), InfoBarSeverity.Error, generation); }
         finally { _detailsDialog = null; _detailsOpen = false; }
     }
 
