@@ -14,6 +14,7 @@ internal static class ClipboardReadRetry
         Func<bool>? hasNativeBitmap = null, Action<int, Exception>? report = null)
     {
         Exception? firstError = null;
+        var nativeHint = false;
         for (var attempt = 0; ; attempt++)
         {
             try
@@ -21,8 +22,11 @@ internal static class ClipboardReadRetry
                 var bytes = await read();
                 if (bytes is not null) return bytes;
                 // Text copies stay quiet. A failed acquisition must never turn into an ignored read.
-                if (firstError is null && hasNativeBitmap?.Invoke() != true) return null;
-                firstError ??= UiMessage.Io("ClipboardImageUnavailable");
+                if (firstError is null && !nativeHint)
+                {
+                    nativeHint = hasNativeBitmap?.Invoke() == true;
+                    if (!nativeHint) return null;
+                }
             }
             catch (Exception exception) when (IsInteropError(exception))
             {
@@ -31,11 +35,19 @@ internal static class ClipboardReadRetry
                 if (attempt >= DelaysMilliseconds.Length) throw;
             }
 
-            if (sequence == 0 || attempt >= DelaysMilliseconds.Length || currentSequence() != sequence)
-                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(firstError);
+            // SetImage/flush can replace a format hint before WinRT ever exposes an image.
+            // Only an actual acquisition error belongs to that superseded notification.
+            if (sequence == 0 || currentSequence() != sequence) break;
+            if (attempt >= DelaysMilliseconds.Length)
+            {
+                if (firstError is null) throw UiMessage.Io("ClipboardImageUnavailable");
+                break;
+            }
             await Task.Delay(DelaysMilliseconds[attempt]);
-            if (currentSequence() != sequence)
-                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(firstError);
+            if (currentSequence() != sequence) break;
         }
+        if (firstError is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(firstError);
+        return null;
     }
 }

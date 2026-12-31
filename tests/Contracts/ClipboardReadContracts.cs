@@ -28,6 +28,10 @@ internal static class ClipboardReadContracts
         await ExpectFailureAsync(missing, failure);
         Check.That(reads == 5 && reported.Single() == failure, "Missing Bitmap swallowed the initial COM failure.");
 
+        var flushed = await ClipboardReadRetry.ReadAsync(sequence, () => sequence + 1,
+            () => Task.FromResult<byte[]?>(null), () => true);
+        Check.That(flushed is null, "A superseded native hint produced a spurious failure.");
+
         var text = await ClipboardReadRetry.ReadAsync(sequence, () => sequence,
             () => Task.FromResult<byte[]?>(null), () => false);
         Check.That(text is null, "Plain text should be ignored.");
