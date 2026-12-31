@@ -529,18 +529,18 @@ try {
     $beforeText = (Find-Control 'QueueOutcomes').Current.Name
     Start-Monitoring
     Invoke-Id 'OpenDiagnostics'
-    Wait-For { (Find-Control 'DiagnosticEvents').Current.Name.StartsWith('Diagnostics are collected') } 'empty diagnostics on open'
+    Wait-For { (Find-Control 'DiagnosticEvents').Current.Name -like 'Diagnostics are collected*' } 'empty diagnostics on open'
     [System.Windows.Forms.Clipboard]::SetText('Queue test ignores text')
     Wait-For {
         $traceText = (Find-Control 'DiagnosticEvents').Current.Name
-        $traceText.Contains('ContentChanged') -and $traceText.Contains('Ignored: no bitmap')
+        $traceText -like '*ContentChanged*' -and $traceText -like '*Ignored: no bitmap*'
     } 'multiple live diagnostic events'
     Invoke-Control (Find-Name (Find-Control 'DiagnosticsDialog') 'Close')
     Wait-For { $null -eq (Find-Control 'DiagnosticsDialog') } 'closed diagnostics'
     [System.Windows.Forms.Clipboard]::SetText('Outside diagnostics')
     Start-Sleep -Milliseconds 500
     Invoke-Id 'OpenDiagnostics'
-    Wait-For { (Find-Control 'DiagnosticEvents').Current.Name.StartsWith('Diagnostics are collected') } 'empty diagnostics on reopen'
+    Wait-For { (Find-Control 'DiagnosticEvents').Current.Name -like 'Diagnostics are collected*' } 'empty diagnostics on reopen'
     Start-Sleep -Milliseconds 500
     if ((Find-Control 'DiagnosticEvents').Current.Name.Contains('ContentChanged')) { throw 'Previous diagnostics leaked into a new dialog.' }
     Invoke-Control (Find-Name (Find-Control 'DiagnosticsDialog') 'Close')
