@@ -75,6 +75,10 @@ function Assert-Forwarded($Launch, [int]$OwnerId, [IntPtr]$OwnerWindow) {
         Where-Object { $_.Path -eq (Join-Path $publish 'ClipboardSnapper.exe') -and $_.MainWindowHandle -ne [IntPtr]::Zero })
     if ($owners.Count -ne 1 -or $owners[0].Id -ne $OwnerId) { throw 'More than one application owner remained.' }
 }
+function Test-PendingImage {
+    return [DelayedClipboard]::IsReading -and (Find-Control 'QueueActivity').Current.Name.StartsWith('Reading: 1 ·')
+}
+
 function Repeat-Launch {
     Assert-Forwarded (Launch-Again) $process.Id $process.MainWindowHandle
 }
@@ -154,21 +158,20 @@ try {
 
     [DelayedClipboard]::Start()
     try {
-        Wait-For { (Find-Control 'QueueActivity').Current.Name.Contains('Reading: 1') } 'accepted delayed image during monitoring'
+        Wait-For { Test-PendingImage } 'accepted delayed image during monitoring'
         Repeat-Launch
         if ((Find-Control 'MonitoringStatus').Current.Name -ne 'Monitoring' -or
-            -not (Find-Control 'QueueActivity').Current.Name.Contains('Reading: 1')) { throw 'Forwarding interrupted the accepted read.' }
+            -not (Test-PendingImage)) { throw 'Forwarding interrupted the accepted read.' }
         [DelayedClipboard]::Complete()
         Wait-For { (Find-Control 'QueueOutcomes').Current.Name -eq 'Saved: 3 · Failed: 0' } 'accepted image saved after activation'
-    } finally { [DelayedClipboard]::Complete(); [DelayedClipboard]::Stop() }
 
-    [DelayedClipboard]::Start()
-    try {
-        Wait-For { (Find-Control 'QueueActivity').Current.Name.Contains('Reading: 1') } 'accepted read before closing'
+        [DelayedClipboard]::PublishNext()
+        Wait-For { Test-PendingImage } 'accepted read before closing'
+        if (@(Get-ChildItem $testFolder -Filter '*.png').Count -ne $beforeImages + 3) { throw 'Unexpected file count before shutdown.' }
         ([System.Windows.Automation.WindowPattern]$root.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
         Wait-For { (Find-Control 'MonitoringStatus').Current.Name -eq 'Finishing saves' } 'existing shutdown drains accepted work'
         Repeat-Launch
-        if ((Find-Control 'MonitoringStatus').Current.Name -ne 'Finishing saves') { throw 'Repeated launch cancelled shutdown.' }
+        if (-not [DelayedClipboard]::IsReading -or (Find-Control 'MonitoringStatus').Current.Name -ne 'Finishing saves') { throw 'Repeated launch cancelled shutdown.' }
         [DelayedClipboard]::Complete()
         if (-not $process.WaitForExit(15000) -or $process.ExitCode -ne 0) { throw 'Owner did not finish shutdown normally.' }
         $script:root = $null
