@@ -81,7 +81,7 @@ public sealed class ClipboardMonitor : IAsyncDisposable
             new DispatcherQueueSynchronizationContext(_controller.DispatcherQueue));
         if (!_watching || _run is not { } run) return;
         var sequence = GetClipboardSequenceNumber();
-        if (sequence != 0 && sequence == _lastSequence)
+        if (sequence == _lastSequence)
         {
             Trace(sequence, "Duplicate");
             return;
@@ -113,7 +113,8 @@ public sealed class ClipboardMonitor : IAsyncDisposable
         try
         {
             var bytes = await ClipboardReadRetry.ReadAsync(sequence, GetClipboardSequenceNumber, ReadBytesAsync,
-                () => IsClipboardFormatAvailable(2) || IsClipboardFormatAvailable(8) || IsClipboardFormatAvailable(17),
+                () => sequence != 0 && sequence == GetClipboardSequenceNumber() &&
+                    (IsClipboardFormatAvailable(2) || IsClipboardFormatAvailable(8) || IsClipboardFormatAvailable(17)),
                 (attempt, error) =>
                 {
                     var detail = $"{operation} (attempt {attempt}): {error.GetType().Name}, HRESULT 0x{error.HResult:X8}";
