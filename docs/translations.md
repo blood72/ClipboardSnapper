@@ -69,7 +69,7 @@ packs together. Press Stop first; the command is unavailable while monitoring or
 during Start/Stop. Accepted saves finish with their original options. Confirm
 discarding any unsaved edits when prompted; cancel keeps them. Session history,
 preview and completed totals are retained. There is no separate language-only
-reload command. See [the README](../README.md#reload-settings) for the complete
+reload command. See [Reload settings](settings.md#reload-settings) for the complete
 configuration and pending-write policy.
 
 Only English and Korean are bundled and verified. The Japanese example demonstrates
